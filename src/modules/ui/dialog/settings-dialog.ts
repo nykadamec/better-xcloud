@@ -24,6 +24,7 @@ import { GamepadKey } from "@/enums/gamepad";
 import { NativeMkbHandler } from "@/modules/mkb/native-mkb-handler";
 import { ControllerExtraSettings } from "./settings/controller-extra";
 import { SuggestionsSetting } from "./settings/suggestions";
+import { SettingsProfilesDialog } from "./settings-profiles-dialog";
 import { MkbExtraSettings } from "./settings/mkb-extra";
 import { BxEventBus } from "@/utils/bx-event-bus";
 import { getGlobalPref, getPrefInfo, getStreamPref, isStreamPref, setGlobalPref, STORAGE } from "@/utils/pref-utils";
@@ -174,6 +175,17 @@ export class SettingsDialog extends NavigationDialog {
                 this.$btnSuggestion.addEventListener('click', SuggestionsSetting.renderSuggestions.bind(this));
 
                 topButtons.push(this.$btnSuggestion);
+
+                // Settings Profiles
+                topButtons.push(createButton({
+                    label: t('profiles'),
+                    icon: BxIcon.MANAGE,
+                    style: ButtonStyle.FULL_WIDTH | ButtonStyle.FOCUSABLE,
+                    onClick: () => {
+                        this.hide();
+                        new SettingsProfilesDialog();
+                    },
+                }));
 
                 // Add buttons to parent
                 const $div = CE('div', {

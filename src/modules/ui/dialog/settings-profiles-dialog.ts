@@ -1,175 +1,255 @@
 import { ButtonStyle, CE, createButton, escapeCssSelector } from "@/utils/html";
-import { NavigationDialog, type NavigationElement } from "./navigation-dialog";
+import { NavigationDialog } from "./navigation-dialog";
 import { BxIcon } from "@/utils/bx-icon";
 import { t } from "@/utils/translation";
 import { BxEvent } from "@/utils/bx-event";
 import { BxLogger } from "@/utils/bx-logger";
-import { SettingsProfilesManager } from "@/modules/settings-profiles-manager";
-import type { SettingsProfile } from "@/utils/local-db/settings-profiles-table";
+import { SettingsProfilesManager, type SettingsProfile } from "@/modules/settings-profiles-manager";
+import { SettingsProfilesTable } from "@/utils/local-db/settings-profiles-table";
 import { copyToClipboard } from "@/utils/utils";
+import { Toast } from "@/utils/toast";
+
+interface ProfileEntry {
+    id: number;
+    name: string;
+    description?: string;
+    isDefault?: boolean;
+    titleSlug?: string;
+}
 
 export class SettingsProfilesDialog extends NavigationDialog {
-    private static instance: SettingsProfilesDialog;
-    public static getInstance = () => SettingsProfilesDialog.instance ?? (SettingsProfilesDialog.instance = new SettingsProfilesDialog());
-    private readonly LOG_TAG = 'SettingsProfilesDialog';
+    $container!: HTMLElement;
 
-    private $profilesList!: HTMLElement;
-    private profiles: SettingsProfile[] = [];
+    private profiles: ProfileEntry[] = [];
+    private selectedProfileId: number | null = null;
 
-    private constructor() {
+    constructor() {
         super();
-        BxLogger.info(this.LOG_TAG, 'constructor()');
-        this.setupDialog();
+        this.init();
     }
 
-    private setupDialog() {
-        const $fragment = CE('div', { class: 'bx-centered-dialog' },
-            CE('div', { class: 'bx-dialog-title' },
-                CE('p', false, t('settings-profile')),
-                CE('button', {
-                    class: 'bx-dialog-close',
-                    'aria-label': t('close'),
-                }),
-            ),
-        );
-
-        this.$profilesList = CE('div', { class: 'bx-profiles-list' });
-
-        const $actions = CE('div', { class: 'bx-profile-actions' },
-            createButton({
-                label: t('create-profile'),
-                style: ButtonStyle.PRIMARY,
-                icon: BxIcon.NEW,
-                onClick: () => this.showCreateProfileDialog(),
-            }),
-        );
-
-        $fragment.appendChild(this.$profilesList);
-        $fragment.appendChild($actions);
-        this.$container = $fragment;
-
-        this.setupNavigation();
+    private async init() {
+        await this.refresh();
+        this.show();
     }
 
-    private async renderProfiles() {
-        this.profiles = await SettingsProfilesManager.getAllProfiles();
-        this.$profilesList.innerHTML = '';
+    private async refresh() {
+        this.profiles = await SettingsProfilesTable.getAll();
+        if (this.selectedProfileId === null && this.profiles.length > 0) {
+            this.selectedProfileId = this.profiles[0].id;
+        }
+        await this.render();
+    }
+
+    private rendered = false;
+
+    getDialog(): NavigationDialog { return this; }
+    getContent(): HTMLElement { return this.$container; }
+    focusIfNeeded(): void { /* no-op */ }
+
+    protected onShow() {
+        this.refresh();
+    }
+
+    private renderHeader(): HTMLElement {
+        const $header = CE('div', {
+            class: 'bx-dialog-header',
+        });
+
+        $header.appendChild(CE('h2', {
+            class: 'bx-dialog-title',
+        }, t('profiles')));
+
+        $header.appendChild(createButton({
+            icon: BxIcon.CLOSE,
+            style: ButtonStyle.FOCUSABLE | ButtonStyle.DROP_SHADOW,
+            onClick: () => this.hide(),
+        }));
+
+        return $header;
+    }
+
+    private renderProfileList(): HTMLElement {
+        const $list = CE('div', {
+            class: 'bx-profiles-list',
+        });
 
         if (this.profiles.length === 0) {
-            this.$profilesList.appendChild(
-                CE('p', { class: 'bx-profiles-empty' }, t('no-profiles'))
-            );
-            return;
+            $list.appendChild(CE('p', {
+                class: 'bx-profiles-empty',
+            }, t('profiles-empty')));
+            return $list;
         }
 
         for (const profile of this.profiles) {
-            const $item = this.createProfileItem(profile);
-            this.$profilesList.appendChild($item);
-        }
-    }
+            const $item = CE('div', {
+                class: [
+                    'bx-profile-item',
+                    'bx-focusable',
+                    profile.id === this.selectedProfileId ? 'bx-profile-item--selected' : '',
+                ].join(' '),
+                tabindex: 0,
+                'data-id': profile.id.toString(),
+            });
 
-    private createProfileItem(profile: SettingsProfile): HTMLElement {
-        const isActive = SettingsProfilesManager.getActiveProfileId() === profile.id;
-        const autoApplyCount = profile.autoApplyTo?.length ?? 0;
+            const $info = CE('div', { class: 'bx-profile-info' },
+                CE('span', { class: 'bx-profile-name' }, profile.name || t('profile-unnamed')),
+                profile.description ? CE('span', { class: 'bx-profile-desc' }, profile.description) : null,
+                profile.isDefault ? CE('span', { class: 'bx-profile-badge' }, t('profile-default')) : null,
+                profile.titleSlug ? CE('span', { class: 'bx-profile-game' }, profile.titleSlug) : null,
+            );
 
-        const $info = CE('div', { class: 'bx-profile-info' },
-            CE('p', { class: 'bx-profile-name' }, profile.name),
-            CE('p', { class: 'bx-profile-meta' },
-                autoApplyCount > 0
-                    ? t('auto-apply-count').replace('{count}', String(autoApplyCount))
-                    : t('manual-only'),
-                profile.description ? ` — ${profile.description}` : '',
-            ),
-        );
+            $item.appendChild($info);
 
-        const $buttons = CE('div', { class: 'bx-profile-buttons' },
-            createButton({
-                label: t('apply'),
-                style: isActive ? ButtonStyle.DISABLED : ButtonStyle.NORMAL,
-                icon: BxIcon.CHECK,
-                onClick: () => profile.id && SettingsProfilesManager.applyProfile(profile.id),
-                disabled: isActive,
-            }),
-            createButton({
-                label: t('edit'),
-                style: ButtonStyle.NORMAL,
-                icon: BxIcon.PENCIL,
-                onClick: () => this.showEditProfileDialog(profile),
-            }),
-            createButton({
-                label: t('export'),
-                style: ButtonStyle.NORMAL,
-                icon: BxIcon.UPLOAD,
-                onClick: async () => {
-                    if (!profile.id) return;
-                    const json = await SettingsProfilesManager.exportProfile(profile.id);
-                    copyToClipboard(json);
-                    Toast.show(t('settings-profile'), t('profile-exported'));
-                },
-            }),
-            createButton({
-                label: t('delete'),
-                style: ButtonStyle.DANGER,
-                icon: BxIcon.TRASH,
-                onClick: () => {
-                    if (!profile.id) return;
-                    if (!confirm(t('confirm-delete-profile').replace('{name}', profile.name))) return;
-                    SettingsProfilesManager.deleteProfile(profile.id);
-                    this.renderProfiles();
-                },
-            }),
-        );
+            $item.addEventListener('click', () => {
+                this.selectedProfileId = profile.id;
+                this.renderProfileList();
+            });
 
-        return CE('div', {
-            class: 'bx-profile-item' + (isActive ? ' bx-profile-active' : ''),
-            'data-profile-id': profile.id,
-        }, $info, $buttons);
-    }
-
-    private async showCreateProfileDialog() {
-        const name = prompt(t('enter-profile-name'));
-        if (!name) return;
-
-        await SettingsProfilesManager.createProfile(name);
-        this.renderProfiles();
-    }
-
-    private async showEditProfileDialog(profile: SettingsProfile) {
-        const newName = prompt(t('enter-profile-name'), profile.name);
-        if (newName === null) return; // cancelled
-
-        if (!profile.id) return;
-        if (newName && newName !== profile.name) {
-            await SettingsProfilesManager.updateProfile(profile.id, newName);
+            $list.appendChild($item);
         }
 
-        // Show auto-apply editor
-        const currentSlugs = profile.autoApplyTo ?? [];
-        const newSlugsStr = prompt(
-            t('auto-apply-games-prompt') + '\n\n' + t('auto-apply-games-hint'),
-            currentSlugs.join(', ')
-        );
-        if (newSlugsStr !== null) {
-            const newSlugs = newSlugsStr.split(',').map(s => s.trim()).filter(Boolean);
-            await SettingsProfilesManager.setAutoApply(profile.id, newSlugs);
-        }
-
-        this.renderProfiles();
+        return $list;
     }
 
-    override async show() {
-        await this.renderProfiles();
-        super.show();
-    }
-
-    private setupNavigation() {
-        // Focus first profile item
-        this.on('shown', () => {
-            const first = this.$profilesList.querySelector<HTMLElement>('.bx-profile-item');
-            first?.focus();
+    private renderActions(): HTMLElement {
+        const $actions = CE('div', {
+            class: 'bx-dialog-actions',
         });
+
+        // New profile
+        $actions.appendChild(createButton({
+            label: t('new'),
+            icon: BxIcon.NEW,
+            style: ButtonStyle.PRIMARY | ButtonStyle.FOCUSABLE,
+            onClick: () => this.actionNew(),
+        }));
+
+        // Apply
+        $actions.appendChild(createButton({
+            label: t('apply'),
+            icon: BxIcon.POWER,
+            style: ButtonStyle.FOCUSABLE,
+            disabled: this.selectedProfileId === null,
+            onClick: () => this.selectedProfileId !== null && this.actionApply(this.selectedProfileId),
+        }));
+
+        // Set default
+        $actions.appendChild(createButton({
+            label: t('profile-set-default'),
+            icon: BxIcon.HOME,
+            style: ButtonStyle.FOCUSABLE,
+            disabled: this.selectedProfileId === null,
+            onClick: () => this.selectedProfileId !== null && this.actionSetDefault(this.selectedProfileId),
+        }));
+
+        // Export
+        $actions.appendChild(createButton({
+            label: t('export'),
+            icon: BxIcon.UPLOAD,
+            style: ButtonStyle.FOCUSABLE,
+            disabled: this.selectedProfileId === null,
+            onClick: () => this.selectedProfileId !== null && this.actionExport(this.selectedProfileId),
+        }));
+
+        // Import
+        $actions.appendChild(createButton({
+            label: t('import'),
+            icon: BxIcon.DOWNLOAD,
+            style: ButtonStyle.FOCUSABLE,
+            onClick: () => this.actionImport(),
+        }));
+
+        // Delete
+        $actions.appendChild(createButton({
+            label: t('delete'),
+            icon: BxIcon.TRASH,
+            style: ButtonStyle.DANGER | ButtonStyle.FOCUSABLE,
+            disabled: this.selectedProfileId === null,
+            onClick: () => this.selectedProfileId !== null && this.actionDelete(this.selectedProfileId),
+        }));
+
+        return $actions;
+    }
+
+    private async render() {
+        this.$container = CE('div', {
+            class: 'bx-dialog bx-profiles-dialog',
+            role: 'dialog',
+            'aria-label': t('profiles'),
+        });
+
+        this.$container.appendChild(this.renderHeader());
+        this.$container.appendChild(this.renderProfileList());
+        this.$container.appendChild(this.renderActions());
+
+        const existing = (this.getDialog() as unknown as { $container: HTMLElement }).$container;
+        if (existing) {
+            existing.replaceWith(this.$container);
+        } else {
+            document.body.appendChild(this.$container);
+        }
+
+        this.show();
+    }
+
+    private async actionNew() {
+        const name = prompt(`[${t('new')}] ${t('profile-name')}:`);
+        if (!name?.trim()) return;
+
+        const id = await SettingsProfilesManager.create({
+            name: name.trim(),
+            globalSettings: {},
+            streamSettings: {},
+            titleSlug: undefined,
+        });
+
+        this.selectedProfileId = id;
+        await this.refresh();
+    }
+
+    private async actionApply(id: number) {
+        await SettingsProfilesManager.applyProfile(id);
+        this.hide();
+    }
+
+    private async actionSetDefault(id: number) {
+        await SettingsProfilesManager.setDefaultProfile(id);
+        await this.refresh();
+    }
+
+    private async actionExport(id: number) {
+        const json = await SettingsProfilesManager.exportProfile(id);
+        copyToClipboard(json);
+        Toast.show(t('settings-profile'), t('profile-exported'));
+    }
+
+    private async actionImport() {
+        const json = prompt(`[${t('import')}] ${t('settings-profile')} JSON:`);
+        if (!json?.trim()) return;
+
+        try {
+            await SettingsProfilesManager.importProfile(json.trim());
+            await this.refresh();
+        } catch (e) {
+            BxLogger.error('SettingsProfilesDialog', 'Import failed', e);
+        }
+    }
+
+    private async actionDelete(id: number) {
+        const profile = this.profiles.find(p => p.id === id);
+        if (!profile) return;
+
+        if (!confirm(t('confirm-delete-profile').replace('{name}', profile.name))) {
+            return;
+        }
+
+        await SettingsProfilesManager.deleteProfile(id);
+
+        if (this.selectedProfileId === id) {
+            this.selectedProfileId = this.profiles.find(p => p.id !== id)?.id ?? null;
+        }
+
+        await this.refresh();
     }
 }
-
-// Inline Toast-like notification (reuses existing Toast pattern)
-import { Toast } from "@/utils/toast";
