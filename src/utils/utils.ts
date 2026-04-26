@@ -8,6 +8,22 @@ import { BlockFeature } from "@/enums/pref-values";
 import { getGlobalPref, setGlobalPref } from "@/utils/pref-utils";
 
 /**
+ * Compare two semantic versions. Returns true if a is newer than b.
+ * Handles "6.8.0" vs "6.7.8" correctly (unlike string comparison).
+ */
+export function isNewerVersion(latest: string, current: string): boolean {
+    const la = latest.split('.').map(Number);
+    const ca = current.split('.').map(Number);
+    for (let i = 0; i < Math.max(la.length, ca.length); i++) {
+        const l = la[i] ?? 0;
+        const c = ca[i] ?? 0;
+        if (l > c) return true;
+        if (l < c) return false;
+    }
+    return false;
+}
+
+/**
  * Check for update
  */
 export function checkForUpdate() {

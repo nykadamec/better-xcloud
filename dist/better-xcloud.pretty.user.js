@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Better xCloud
 // @namespace    https://github.com/redphx
-// @version      6.7.8
+// @version      6.8.0
 // @description  Improve Xbox Cloud Gaming (xCloud) experience
 // @author       redphx
 // @license      MIT
@@ -195,7 +195,7 @@ class UserAgent {
   });
  }
 }
-var SCRIPT_VERSION = "6.7.8", SCRIPT_VARIANT = "full", AppInterface = window.AppInterface;
+var SCRIPT_VERSION = "6.8.0", SCRIPT_VARIANT = "full", AppInterface = window.AppInterface;
 UserAgent.init();
 var userAgent = window.navigator.userAgent.toLowerCase(), isTv = userAgent.includes("smart-tv") || userAgent.includes("smarttv") || /\baft.*\b/.test(userAgent), isVr = window.navigator.userAgent.includes("VR") && window.navigator.userAgent.includes("OculusBrowser"), browserHasTouchSupport = "ontouchstart" in window || navigator.maxTouchPoints > 0, userAgentHasTouchSupport = !isTv && !isVr && browserHasTouchSupport, STATES = {
  supportedRegion: !0,
@@ -2719,6 +2719,15 @@ function getPrefInfo(prefKey) {
 function setPref(prefKey, value, origin) {
  if (isGlobalPref(prefKey)) setGlobalPref(prefKey, value, origin);
  else if (isStreamPref(prefKey)) setStreamPref(prefKey, value, origin);
+}
+function isNewerVersion(latest, current) {
+ let la = latest.split(".").map(Number), ca = current.split(".").map(Number);
+ for (let i = 0;i < Math.max(la.length, ca.length); i++) {
+  let l = la[i] ?? 0, c = ca[i] ?? 0;
+  if (l > c) return !0;
+  if (l < c) return !1;
+ }
+ return !1;
 }
 function checkForUpdate() {
  if (SCRIPT_VERSION.includes("beta")) return;
@@ -8612,7 +8621,7 @@ class HeaderSection {
    if (status === "ready") {
     STATES.isSignedIn = !0, $btnSettings.querySelector("span").textContent = getPreferredServerRegion(!0) || t("better-xcloud");
     let PREF_LATEST_VERSION = getGlobalPref("version.latest");
-    if (!SCRIPT_VERSION.includes("beta") && PREF_LATEST_VERSION && PREF_LATEST_VERSION !== SCRIPT_VERSION) $btnSettings.setAttribute("data-update-available", "true");
+    if (!SCRIPT_VERSION.includes("beta") && PREF_LATEST_VERSION && isNewerVersion(PREF_LATEST_VERSION, SCRIPT_VERSION)) $btnSettings.setAttribute("data-update-available", "true");
    } else if (status === "error") Toast.show(t("server-list-error"), "❌", { instant: !0 });
    else if (status === "unavailable") {
     if (STATES.supportedRegion = !1, document.querySelector("div[class^=UnsupportedMarketPage-module__container]")) SettingsDialog.getInstance().show();

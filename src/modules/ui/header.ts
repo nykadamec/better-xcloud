@@ -13,6 +13,7 @@ import { BxLogger } from "@/utils/bx-logger";
 import { BxEventBus } from "@/utils/bx-event-bus";
 import { BlockFeature } from "@/enums/pref-values";
 import { Toast } from "@/utils/toast";
+import { isNewerVersion } from "@/utils/utils";
 
 export class HeaderSection {
     private static instance: HeaderSection;
@@ -58,7 +59,7 @@ export class HeaderSection {
                 $btnSettings.querySelector('span')!.textContent = getPreferredServerRegion(true) || t('better-xcloud');
                 const PREF_LATEST_VERSION = getGlobalPref(GlobalPref.VERSION_LATEST);
                 // Show new update status
-                if (!SCRIPT_VERSION.includes('beta') && PREF_LATEST_VERSION && PREF_LATEST_VERSION !== SCRIPT_VERSION) {
+                if (!SCRIPT_VERSION.includes('beta') && PREF_LATEST_VERSION && isNewerVersion(PREF_LATEST_VERSION, SCRIPT_VERSION)) {
                     $btnSettings.setAttribute('data-update-available', 'true');
                 }
             } else if (status === 'error') {
